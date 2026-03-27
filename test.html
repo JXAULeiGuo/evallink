@@ -1,0 +1,1535 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>高中数学评价报告（批量导入/自动评价/批量导出）</title>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- SheetJS (xlsx) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- html2canvas (export PNG) -->
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <!-- JSZip (batch export ZIP) -->
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+  <style>
+    :root{
+      --bg:#f6f7fb; --card:#fff; --text:#1f2a3a; --muted:#6c778c; --line:#edf0f6;
+      --accent:#3a8ddb; --shadow:0 6px 24px rgba(0,0,0,.08); --radius:12px;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--text)}
+    .topbar{
+      width:min(1040px, calc(100% - 24px));
+      margin:16px auto 0;
+      display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between;
+    }
+    .leftControls, .rightControls{display:flex; flex-wrap:wrap; gap:10px; align-items:center}
+    .btn{
+      border:1px solid var(--line); background:#fff; border-radius:10px;
+      padding:10px 12px; font-weight:800; cursor:pointer;
+    }
+    .btn:hover{border-color:#dbe3f0}
+    .btn:disabled{opacity:.6;cursor:not-allowed}
+    .file{border:1px dashed #cbd6ea; background:#fff; border-radius:10px; padding:8px 10px}
+    select{border:1px solid var(--line); border-radius:10px; padding:10px 12px; background:#fff; font-weight:800}
+    .hint{color:var(--muted); font-size:12px; line-height:1.6; max-width:720px}
+
+    .workbench{
+      width:min(1040px, calc(100% - 24px));
+      margin:12px auto 0;
+      display:grid;
+      gap:12px;
+    }
+    .panel{
+      background:var(--card);
+      border-radius:var(--radius);
+      box-shadow:var(--shadow);
+      padding:16px 18px;
+    }
+    .panelTitle{font-size:15px;font-weight:950;color:#1f3b63;margin-bottom:10px}
+    .panelRow{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+    .panelActions{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+    .field{display:flex;flex-direction:column;gap:6px;min-width:160px}
+    .field label{font-size:12px;color:var(--muted);font-weight:800}
+    .field input,.field select,textarea{
+      border:1px solid var(--line);
+      border-radius:10px;
+      padding:8px 10px;
+      background:#fff;
+      font-weight:700;
+      font-family:inherit;
+    }
+    textarea{width:100%;min-height:120px;resize:vertical}
+    .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}
+    .tab{
+      border:1px solid var(--line);
+      background:#fff;
+      border-radius:999px;
+      padding:6px 12px;
+      cursor:pointer;
+      font-weight:800;
+    }
+    .tab.active{background:#1f3b63;color:#fff;border-color:#1f3b63}
+    .tabPanel{display:none}
+    .tabPanel.active{display:block}
+    .formGrid{display:grid;grid-template-columns:repeat(4, minmax(160px,1fr));gap:10px}
+    .mappingGrid{display:grid;grid-template-columns:repeat(3, minmax(180px,1fr));gap:10px}
+    .mappingItem{
+      border:1px solid var(--line);
+      border-radius:10px;
+      padding:10px;
+      background:#fbfcff;
+    }
+    .mappingLabel{font-size:12px;color:#1f3b63;font-weight:900;margin-bottom:6px}
+    .tableWrap{overflow:auto;border:1px solid var(--line);border-radius:12px}
+    .previewTable{width:100%;border-collapse:collapse}
+    .previewTable th,.previewTable td{border-bottom:1px solid var(--line);padding:8px 8px;font-size:12px}
+    .previewTable td[contenteditable="true"]{background:#fff}
+    .previewTable tr.rowError{background:#fff2f2}
+    .errorBox{
+      margin-top:10px;
+      padding:10px;
+      border-radius:10px;
+      border:1px solid var(--line);
+      background:#fbfcff;
+      color:var(--muted);
+      font-size:12px;
+      line-height:1.6;
+    }
+    .errorBox.bad{border-color:#f3c7c7;background:#fff2f2;color:#b23333}
+    .moduleList{display:grid;gap:8px;margin-top:8px}
+    .moduleItem{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      border:1px solid var(--line);
+      border-radius:10px;
+      padding:8px 10px;
+      background:#fff;
+    }
+    .moduleActions{display:flex;gap:6px}
+    .moduleBtn{
+      border:1px solid var(--line);
+      background:#f7f9ff;
+      border-radius:8px;
+      padding:4px 8px;
+      cursor:pointer;
+      font-weight:800;
+    }
+    .chartOptions{margin-top:10px;display:flex;gap:18px;font-weight:800}
+    .modulesContainer{display:flex;flex-direction:column;gap:18px}
+    .modulesContainer.layout-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+    .modulesContainer.layout-grid .module[data-span="2"]{grid-column:span 2}
+    .modulesContainer.layout-grid .cards{grid-template-columns:1fr 1fr}
+
+    .page{
+      width:min(980px, calc(100% - 24px));
+      margin:12px auto 24px;
+      background:var(--card);
+      border-radius:var(--radius);
+      box-shadow:var(--shadow);
+      padding:26px 26px 30px;
+    }
+    .title{font-size:28px;font-weight:900;text-align:center;margin:6px 0 0}
+    .sub{color:var(--muted);text-align:center;margin:8px 0 0}
+
+    .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:22px}
+    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px}
+    .k{color:#3b5b84;font-size:13px;margin-bottom:6px;font-weight:800}
+    .v{font-size:16px;font-weight:900}
+    .big{font-size:28px;font-weight:950}
+
+    .section{margin-top:26px}
+    .h2{font-size:18px;font-weight:950;color:#1f3b63;border-bottom:1px solid var(--line);padding-bottom:10px}
+    .muted{color:var(--muted)}
+    .para{line-height:1.85;margin:10px 0 0}
+
+    .box{margin-top:12px;border-left:4px solid var(--accent);background:#f4f9ff;padding:14px;border-radius:10px}
+    .boxTitle{font-weight:950;color:#1f3b63}
+    .box ul{margin:10px 0 0 18px;line-height:1.8}
+
+    /* charts: intentionally smaller */
+    .chartsRow{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:14px;align-items:start}
+    .chartCard{border:1px solid var(--line);border-radius:12px;padding:12px}
+    .chartTitle{font-weight:950;color:#1f3b63;margin:2px 0 8px;font-size:14px}
+    .donutBox{height:220px;display:flex;align-items:center;justify-content:center}
+    .barBox{height:240px}
+    canvas{max-width:100% !important; max-height:100% !important;}
+
+    .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:14px}
+    .card{border:1px solid var(--line);border-radius:12px;padding:12px;min-height:110px}
+    .card .t{font-weight:950;color:#1f3b63}
+    .card .r{margin-top:6px;font-size:14px}
+    .card .c{margin-top:6px;line-height:1.6;color:var(--muted)}
+
+    table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+    th,td{border-bottom:1px solid var(--line);padding:10px 8px;text-align:left;vertical-align:top}
+    th{color:#1f3b63;font-weight:950;background:#fbfcff}
+    .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-weight:950;font-size:12px;border:1px solid var(--line);background:#fff}
+    .ok{color:#1a8f5a} .mid{color:#d08300} .bad{color:#d13b3b}
+
+    .empty{
+      width:min(980px, calc(100% - 24px));
+      margin:16px auto 0;
+      color:var(--muted);
+      font-size:14px;
+      line-height:1.8;
+    }
+
+    @media (max-width: 900px){
+      .grid4{grid-template-columns:1fr 1fr}
+      .cards{grid-template-columns:1fr 1fr}
+      .chartsRow{grid-template-columns:1fr}
+      .formGrid{grid-template-columns:repeat(2, minmax(140px,1fr))}
+      .mappingGrid{grid-template-columns:1fr 1fr}
+    }
+    @media (max-width: 520px){
+      .grid2{grid-template-columns:1fr}
+      .cards{grid-template-columns:1fr}
+      .formGrid{grid-template-columns:1fr}
+      .mappingGrid{grid-template-columns:1fr}
+      .modulesContainer.layout-grid{grid-template-columns:1fr}
+    }
+  </style>
+</head>
+
+<body>
+  <div class="topbar">
+    <div class="leftControls">
+      <input class="file" type="file" id="excelInput" accept=".xlsx,.xls" />
+      <button class="btn" id="downloadTemplateBtn">下载 Excel 模板</button>
+      <select id="studentSelect" disabled>
+        <option value="">请选择学生</option>
+      </select>
+    </div>
+
+    <div class="rightControls">
+      <button class="btn" id="exportPngBtn" disabled>导出当前为 PNG</button>
+      <button class="btn" id="batchExportZipBtn" disabled>批量导出 PNG（ZIP）</button>
+    </div>
+
+    <div class="hint">
+      说明：支持手工录入 / 粘贴表格 / Excel 导入。系统按阈值自动计算（默认：≥70%达标，60–69.99%部分达标，&lt;60%未达标），并匹配对应评价话术。
+    </div>
+  </div>
+
+  <div class="workbench" id="workbench">
+    <div class="panel">
+      <div class="panelTitle">数据集管理（本地）</div>
+      <div class="panelRow">
+        <div class="field">
+          <label>数据集名称</label>
+          <input type="text" id="datasetName" placeholder="例如：高一(1)班 10月月考" />
+        </div>
+        <button class="btn" id="saveDatasetBtn">保存到本地</button>
+        <div class="field">
+          <label>已保存数据集</label>
+          <select id="datasetSelect">
+            <option value="">请选择</option>
+          </select>
+        </div>
+        <button class="btn" id="loadDatasetBtn">加载</button>
+        <button class="btn" id="deleteDatasetBtn">删除</button>
+        <button class="btn" id="exportDatasetBtn">导出 JSON</button>
+        <button class="btn" id="importDatasetBtn">导入 JSON</button>
+        <input type="file" id="importDatasetInput" accept=".json" hidden />
+      </div>
+      <div class="hint">提示：保存后可在无需 Excel 的情况下直接加载并生成报告。</div>
+    </div>
+
+    <div class="panel">
+      <div class="panelTitle">数据输入</div>
+      <div class="tabs">
+        <button class="tab active" data-tab="manual">手工录入</button>
+        <button class="tab" data-tab="paste">粘贴表格</button>
+        <button class="tab" data-tab="excel">Excel 导入</button>
+      </div>
+
+      <div class="tabPanel active" id="tab-manual">
+        <div class="formGrid">
+          <div class="field">
+            <label>学生姓名 *</label>
+            <input type="text" id="manualStudentName" placeholder="必填" />
+          </div>
+          <div class="field">
+            <label>班级</label>
+            <input type="text" id="manualClassName" placeholder="高一(1)班" />
+          </div>
+          <div class="field">
+            <label>评价类型</label>
+            <input type="text" id="manualExamName" value="月考" />
+          </div>
+          <div class="field">
+            <label>评价范围</label>
+            <input type="text" id="manualScope" value="高中数学" />
+          </div>
+          <div class="field">
+            <label>运算得分</label>
+            <input type="number" id="manualCalcScore" min="0" />
+          </div>
+          <div class="field">
+            <label>运算总分</label>
+            <input type="number" id="manualCalcMax" min="0" />
+          </div>
+          <div class="field">
+            <label>函数得分</label>
+            <input type="number" id="manualFuncScore" min="0" />
+          </div>
+          <div class="field">
+            <label>函数总分</label>
+            <input type="number" id="manualFuncMax" min="0" />
+          </div>
+          <div class="field">
+            <label>几何得分</label>
+            <input type="number" id="manualGeoScore" min="0" />
+          </div>
+          <div class="field">
+            <label>几何总分</label>
+            <input type="number" id="manualGeoMax" min="0" />
+          </div>
+          <div class="field">
+            <label>综合得分</label>
+            <input type="number" id="manualAppScore" min="0" />
+          </div>
+          <div class="field">
+            <label>综合总分</label>
+            <input type="number" id="manualAppMax" min="0" />
+          </div>
+          <div class="field">
+            <label>总分（可选）</label>
+            <input type="number" id="manualTotalScore" min="0" />
+          </div>
+          <div class="field">
+            <label>得分（可选）</label>
+            <input type="number" id="manualStudentScore" min="0" />
+          </div>
+        </div>
+        <div class="panelActions">
+          <button class="btn" id="addManualBtn">添加到预览</button>
+          <button class="btn" id="resetManualBtn">清空</button>
+        </div>
+        <div class="hint">提示：若不填写“总分/得分”，系统将按四板块自动汇总。</div>
+      </div>
+
+      <div class="tabPanel" id="tab-paste">
+        <div class="hint">支持复制 Excel 表格直接粘贴，首行为表头（支持中英文）。</div>
+        <textarea id="pasteInput" placeholder="示例：&#10;studentName&#9;className&#9;calc_score&#9;calc_max...&#10;张三&#9;高一(1)班&#9;12&#9;30..."></textarea>
+        <div class="panelActions">
+          <button class="btn" id="parsePasteBtn">解析并进入映射</button>
+        </div>
+      </div>
+
+      <div class="tabPanel" id="tab-excel">
+        <div class="hint">选择 Excel 文件后进入字段映射与预编辑流程。</div>
+        <input class="file" type="file" id="excelInputInline" accept=".xlsx,.xls" />
+      </div>
+    </div>
+
+    <div class="panel" id="mappingPanel" style="display:none;">
+      <div class="panelTitle">字段映射（自动匹配 + 人工调整）</div>
+      <div class="mappingGrid" id="mappingGrid"></div>
+      <div class="panelActions">
+        <button class="btn" id="applyMappingBtn">应用映射并预览</button>
+        <button class="btn" id="clearMappingBtn">取消</button>
+      </div>
+    </div>
+
+    <div class="panel" id="previewPanel" style="display:none;">
+      <div class="panelTitle">预编辑与校验</div>
+      <div class="hint">点击单元格可编辑，校验未通过时无法应用为当前数据集。</div>
+      <div class="tableWrap">
+        <table class="previewTable">
+          <thead id="previewHead"></thead>
+          <tbody id="previewBody"></tbody>
+        </table>
+      </div>
+      <div class="errorBox" id="validationErrors">暂无数据</div>
+      <div class="panelActions">
+        <button class="btn" id="applyPreviewBtn">应用为当前数据集</button>
+        <button class="btn" id="appendPreviewBtn">追加到当前数据集</button>
+        <button class="btn" id="clearPreviewBtn">清空预览</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panelTitle">报表模板（模块组合）</div>
+      <div class="panelRow">
+        <div class="field">
+          <label>布局</label>
+          <select id="layoutSelect">
+            <option value="single">单列</option>
+            <option value="grid">双列</option>
+          </select>
+        </div>
+      </div>
+      <div class="moduleList" id="moduleList"></div>
+      <div class="chartOptions">
+        <label><input type="checkbox" id="toggleDonut" checked /> 环形图</label>
+        <label><input type="checkbox" id="toggleBar" checked /> 柱状图</label>
+      </div>
+    </div>
+  </div>
+
+  <div class="empty" id="emptyTip">
+    1）支持手工录入、粘贴表格或 Excel 导入（可选）。<br/>
+    2）导入后可进行字段映射与预编辑，校验通过即可生成报告。<br/>
+    3）完成后可切换学生查看报告，并支持导出/批量导出。
+  </div>
+
+  <div class="page" id="reportRoot" style="display:none;">
+    <div class="title">数学月考成绩深度分析报告</div>
+    <div class="sub">基于新课标与阶段目标的综合评估（高中数学）</div>
+
+    <div class="grid4">
+      <div><div class="k">学生姓名</div><div class="v" id="studentName"></div></div>
+      <div><div class="k">班级</div><div class="v" id="className"></div></div>
+      <div><div class="k">评价类型</div><div class="v" id="examName"></div></div>
+      <div><div class="k">评价范围</div><div class="v" id="scope"></div></div>
+    </div>
+
+    <div class="grid2">
+      <div><div class="k">学生得分</div><div class="big" id="studentScore"></div></div>
+      <div><div class="k">得分率</div><div class="big" id="scoreRate"></div></div>
+    </div>
+
+    <div class="modulesContainer" id="modulesContainer">
+      <div class="section module" id="moduleOverview" data-module="overview">
+      <div class="h2">概述与总体评价</div>
+      <p class="para muted" id="overallComment"></p>
+
+      <div class="box">
+        <div class="boxTitle">新课标对高中数学学习的核心要求</div>
+        <ul id="stdList"></ul>
+      </div>
+    </div>
+
+      <div class="section module" id="moduleCharts" data-module="charts" data-span="2">
+      <div class="h2">整体表现评估</div>
+
+      <div class="chartsRow">
+        <div class="chartCard" id="donutCard">
+          <div class="chartTitle">能力板块得分分布（环形图）</div>
+          <div class="donutBox">
+            <canvas id="donut"></canvas>
+          </div>
+          <div class="muted" style="font-size:12px;line-height:1.6;margin-top:6px">
+            注：图表已按打印友好尺寸压缩，避免版面失衡。
+          </div>
+        </div>
+
+        <div class="chartCard" id="barCard">
+          <div class="chartTitle">板块得分率对标（柱状图）</div>
+          <div class="barBox">
+            <canvas id="bar"></canvas>
+          </div>
+          <div class="muted" style="font-size:12px;line-height:1.6;margin-top:6px">
+            建议优先补强得分率低于 60% 的板块。
+          </div>
+        </div>
+      </div>
+    </div>
+
+      <div class="section module" id="moduleCards" data-module="cards">
+      <div class="h2">得分分布与课标对标</div>
+      <div class="cards" id="cards"></div>
+    </div>
+
+      <div class="section module" id="moduleDetail" data-module="detail" data-span="2">
+      <div class="h2">板块明细（自动生成）</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:22%">板块</th>
+            <th style="width:10%">总分</th>
+            <th style="width:10%">得分</th>
+            <th style="width:12%">得分率</th>
+            <th>能力要求（对应）</th>
+            <th style="width:12%">达标情况</th>
+          </tr>
+        </thead>
+        <tbody id="detailTable"></tbody>
+      </table>
+    </div>
+    </div>
+  </div>
+
+<script>
+  /***********************
+   * 0) 配置（评价模型 + 报表模板）
+   ***********************/
+  const evaluationSchema = {
+    thresholds: { ok: 0.70, mid: 0.60 },
+    headerAliases: {
+      studentName: ["studentName","学生姓名","姓名"],
+      className: ["className","班级","班别"],
+      examName: ["examName","考试类型","评价类型"],
+      scope: ["scope","考试范围","评价范围","范围"],
+      totalScore: ["totalScore","总分"],
+      studentScore: ["studentScore","得分","成绩"],
+
+      calc_score: ["calc_score","运算得分","运算与规范得分"],
+      calc_max:   ["calc_max","运算总分","运算与规范总分"],
+      func_score: ["func_score","函数得分","函数与图像得分"],
+      func_max:   ["func_max","函数总分","函数与图像总分"],
+      geo_score:  ["geo_score","几何得分","几何与推理得分"],
+      geo_max:    ["geo_max","几何总分","几何与推理总分"],
+      app_score:  ["app_score","综合得分","综合应用得分","建模应用得分"],
+      app_max:    ["app_max","综合总分","综合应用总分","建模应用总分"]
+    },
+    commentDict: {
+      calc: {
+        "达标": "运算准确，步骤与符号较规范，能有效控制非智力性失分。",
+        "部分达标": "运算总体可控，但在符号、化简与步骤完整性方面仍有波动，建议错因归类后专项巩固。",
+        "未达标": "计算失误与书写不规范导致失分突出，需建立“限时运算 + 自检清单（符号/步骤/结果）”训练闭环。"
+      },
+      func: {
+        "达标": "函数概念与图像对应关系清晰，常见题型（单调/最值/图像变换）处理较稳定。",
+        "部分达标": "基础理解到位，但在“条件触发点→结论”转换上不够稳，建议题型模板化训练。",
+        "未达标": "函数性质题失分明显，建议回归定义与图像直观，强化关键等价变形、分类讨论与检验。"
+      },
+      geo: {
+        "达标": "几何直观较好，能基于定理完成基本推理与证明，表达较完整。",
+        "部分达标": "能找到思路但论证链条不够紧，建议固定证明格式并加强关键辅助线策略。",
+        "未达标": "推理过程不完整或定理调用不准确，建议从“定理—条件—结论”匹配训练并规范书写。"
+      },
+      app: {
+        "达标": "能从情境提取数量关系并建立模型，策略选择较合理，结果解释较清楚。",
+        "部分达标": "建模方向基本正确，但表达转换不够直接，建议强化“文字→方程/函数/不等式”的转化训练。",
+        "未达标": "综合题建模与策略选择不足，建议分层训练：先稳定中档模型题，再逐步提升综合题。"
+      }
+    },
+    reqMap: {
+      calc: "运算求解与表达：符号规范、步骤完整、结果可检验",
+      func: "数学抽象与直观想象：函数概念、性质与图像对应",
+      geo:  "逻辑推理与直观想象：基于定理进行推理证明",
+      app:  "数学建模：情境提取数量关系并建立模型求解"
+    },
+    standards: [
+      {name:"数学抽象", desc:"能从情境中提取数量关系，建立符号表达"},
+      {name:"逻辑推理", desc:"能基于定义、定理进行推理与论证，步骤严谨"},
+      {name:"数学建模", desc:"能把实际问题转化为函数/方程/不等式等模型并求解"},
+      {name:"运算求解与表达", desc:"运算准确、书写规范、结果可检验"}
+    ],
+    dimensions: [
+      { key:"calc", name:"运算与规范", scoreField:"calc_score", maxField:"calc_max" },
+      { key:"func", name:"函数与图像", scoreField:"func_score", maxField:"func_max" },
+      { key:"geo",  name:"几何与推理", scoreField:"geo_score",  maxField:"geo_max" },
+      { key:"app",  name:"综合应用题", scoreField:"app_score",  maxField:"app_max" }
+    ],
+    systemFields: [
+      { key:"studentName", label:"学生姓名", required:true },
+      { key:"className", label:"班级" },
+      { key:"examName", label:"评价类型" },
+      { key:"scope", label:"评价范围" },
+      { key:"calc_score", label:"运算得分" },
+      { key:"calc_max", label:"运算总分" },
+      { key:"func_score", label:"函数得分" },
+      { key:"func_max", label:"函数总分" },
+      { key:"geo_score", label:"几何得分" },
+      { key:"geo_max", label:"几何总分" },
+      { key:"app_score", label:"综合得分" },
+      { key:"app_max", label:"综合总分" },
+      { key:"totalScore", label:"总分" },
+      { key:"studentScore", label:"得分" }
+    ]
+  };
+
+  const STORAGE_KEY = "math-eval-datasets-v1";
+
+  function statusByRate(rate){
+    if (rate >= evaluationSchema.thresholds.ok) return "达标";
+    if (rate >= evaluationSchema.thresholds.mid) return "部分达标";
+    return "未达标";
+  }
+
+  function toNum(v){
+    if (v === "" || v == null) return 0;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function buildCanonicalRow(input){
+    const r = {
+      studentName: String(input.studentName || "").trim(),
+      className: String(input.className || "").trim(),
+      examName: String(input.examName || "月考").trim(),
+      scope: String(input.scope || "高中数学").trim(),
+
+      totalScore: toNum(input.totalScore),
+      studentScore: toNum(input.studentScore),
+
+      calc_score: toNum(input.calc_score),
+      calc_max:   toNum(input.calc_max),
+      func_score: toNum(input.func_score),
+      func_max:   toNum(input.func_max),
+      geo_score:  toNum(input.geo_score),
+      geo_max:    toNum(input.geo_max),
+      app_score:  toNum(input.app_score),
+      app_max:    toNum(input.app_max)
+    };
+
+    const sumMax = r.calc_max + r.func_max + r.geo_max + r.app_max;
+    const sumScore = r.calc_score + r.func_score + r.geo_score + r.app_score;
+    if (!r.totalScore && sumMax) r.totalScore = sumMax;
+    if (!r.studentScore && sumScore) r.studentScore = sumScore;
+
+    return r;
+  }
+
+  function hasAnyScore(row){
+    return ["calc_score","func_score","geo_score","app_score","totalScore","studentScore"].some(
+      (key)=>toNum(row[key]) > 0
+    );
+  }
+
+  /***********************
+   * 1) 状态
+   ***********************/
+  let students = [];
+  let currentIndex = 0;
+  let rawRows = [];
+  let workingRows = [];
+
+  let donutChart = null;
+  let barChart = null;
+
+  const moduleDefs = [
+    { id:"overview", label:"概述与总体评价", el: document.getElementById("moduleOverview") },
+    { id:"charts", label:"整体表现评估", el: document.getElementById("moduleCharts") },
+    { id:"cards", label:"得分分布与课标对标", el: document.getElementById("moduleCards") },
+    { id:"detail", label:"板块明细", el: document.getElementById("moduleDetail") }
+  ];
+  const moduleMap = Object.fromEntries(moduleDefs.map(m => [m.id, m]));
+  let moduleOrder = moduleDefs.map(m => m.id);
+  let moduleEnabled = Object.fromEntries(moduleDefs.map(m => [m.id, true]));
+  let chartVisibility = { donut: true, bar: true };
+
+  /***********************
+   * 2) 初始化
+   ***********************/
+  setupTabs();
+  setupExcelInputs();
+  setupManualEntry();
+  setupPasteImport();
+  setupMappingControls();
+  setupPreviewControls();
+  setupDatasetControls();
+  setupTemplateControls();
+  updateDatasetSelect();
+  updateReportVisibility();
+
+  /***********************
+   * 3) 数据输入与映射
+   ***********************/
+  function setupTabs(){
+    const tabs = document.querySelectorAll(".tab");
+    const panels = document.querySelectorAll(".tabPanel");
+    tabs.forEach(tab => {
+      tab.addEventListener("click", () => {
+        tabs.forEach(t => t.classList.remove("active"));
+        panels.forEach(p => p.classList.remove("active"));
+        tab.classList.add("active");
+        const target = document.getElementById(`tab-${tab.dataset.tab}`);
+        if (target) target.classList.add("active");
+      });
+    });
+  }
+
+  function setupExcelInputs(){
+    const inputs = [document.getElementById("excelInput"), document.getElementById("excelInputInline")].filter(Boolean);
+    inputs.forEach(input => {
+      input.addEventListener("change", async (e)=>{
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try{
+          const buf = await file.arrayBuffer();
+          const wb = XLSX.read(buf, { type:"array" });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const rows = XLSX.utils.sheet_to_json(ws, { defval:"" });
+          if (!rows.length){
+            alert("未读取到数据行，请检查 Excel 内容。");
+            return;
+          }
+          startMapping(rows, Object.keys(rows[0] || {}));
+        } catch (err){
+          console.error(err);
+          alert("读取 Excel 失败，请确认文件格式正确。");
+        } finally {
+          e.target.value = "";
+        }
+      });
+    });
+  }
+
+  function setupManualEntry(){
+    document.getElementById("addManualBtn").addEventListener("click", ()=>{
+      const row = readManualForm();
+      if (!String(row.studentName || "").trim()){
+        alert("学生姓名为必填项。");
+        return;
+      }
+      const canonical = buildCanonicalRow(row);
+      setWorkingRows([canonical], { append:true });
+      document.getElementById("previewPanel").style.display = "block";
+    });
+
+    document.getElementById("resetManualBtn").addEventListener("click", ()=>{
+      resetManualForm();
+    });
+  }
+
+  function readManualForm(){
+    return {
+      studentName: document.getElementById("manualStudentName").value,
+      className: document.getElementById("manualClassName").value,
+      examName: document.getElementById("manualExamName").value,
+      scope: document.getElementById("manualScope").value,
+      calc_score: document.getElementById("manualCalcScore").value,
+      calc_max: document.getElementById("manualCalcMax").value,
+      func_score: document.getElementById("manualFuncScore").value,
+      func_max: document.getElementById("manualFuncMax").value,
+      geo_score: document.getElementById("manualGeoScore").value,
+      geo_max: document.getElementById("manualGeoMax").value,
+      app_score: document.getElementById("manualAppScore").value,
+      app_max: document.getElementById("manualAppMax").value,
+      totalScore: document.getElementById("manualTotalScore").value,
+      studentScore: document.getElementById("manualStudentScore").value
+    };
+  }
+
+  function resetManualForm(){
+    document.getElementById("manualStudentName").value = "";
+    document.getElementById("manualClassName").value = "";
+    document.getElementById("manualExamName").value = "月考";
+    document.getElementById("manualScope").value = "高中数学";
+    document.getElementById("manualCalcScore").value = "";
+    document.getElementById("manualCalcMax").value = "";
+    document.getElementById("manualFuncScore").value = "";
+    document.getElementById("manualFuncMax").value = "";
+    document.getElementById("manualGeoScore").value = "";
+    document.getElementById("manualGeoMax").value = "";
+    document.getElementById("manualAppScore").value = "";
+    document.getElementById("manualAppMax").value = "";
+    document.getElementById("manualTotalScore").value = "";
+    document.getElementById("manualStudentScore").value = "";
+  }
+
+  function setupPasteImport(){
+    document.getElementById("parsePasteBtn").addEventListener("click", ()=>{
+      const text = document.getElementById("pasteInput").value.trim();
+      if (!text){
+        alert("请先粘贴表格内容。");
+        return;
+      }
+      const result = parseTableText(text);
+      if (!result.headers.length){
+        alert("未识别到表头，请检查粘贴内容。");
+        return;
+      }
+      startMapping(result.rows, result.headers);
+      document.getElementById("pasteInput").value = "";
+    });
+  }
+
+  function parseTableText(text){
+    const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    if (!lines.length) return { headers: [], rows: [] };
+    const delimiter = lines[0].includes("\t") ? "\t" : ",";
+    const headers = lines[0].split(delimiter).map(h => h.trim()).filter(Boolean);
+    const rows = lines.slice(1).map(line => {
+      const cells = line.split(delimiter);
+      const row = {};
+      headers.forEach((h, idx) => {
+        row[h] = cells[idx] != null ? cells[idx].trim() : "";
+      });
+      return row;
+    });
+    return { headers, rows };
+  }
+
+  function startMapping(rows, headers){
+    rawRows = rows || [];
+    const headerList = headers || Object.keys(rows[0] || {});
+    if (!headerList.length){
+      alert("未识别到表头。");
+      return;
+    }
+    const mapping = guessMapping(headerList);
+    renderMappingPanel(headerList, mapping);
+    document.getElementById("mappingPanel").style.display = "block";
+    document.getElementById("previewPanel").style.display = "none";
+  }
+
+  function guessMapping(headers){
+    const normalized = headers.map(h => ({ raw: h, key: String(h).trim().toLowerCase() }));
+    const mapping = {};
+    evaluationSchema.systemFields.forEach(field => {
+      const aliases = (evaluationSchema.headerAliases[field.key] || [field.key])
+        .map(a => String(a).trim().toLowerCase());
+      const match = normalized.find(h => aliases.includes(h.key));
+      if (match) mapping[field.key] = match.raw;
+    });
+    return mapping;
+  }
+
+  function renderMappingPanel(headers, mapping){
+    const grid = document.getElementById("mappingGrid");
+    grid.innerHTML = "";
+    evaluationSchema.systemFields.forEach(field => {
+      const item = document.createElement("div");
+      item.className = "mappingItem";
+      const label = document.createElement("div");
+      label.className = "mappingLabel";
+      label.textContent = `${field.label}${field.required ? " *" : ""}`;
+      const select = document.createElement("select");
+      select.dataset.fieldKey = field.key;
+      const emptyOpt = document.createElement("option");
+      emptyOpt.value = "";
+      emptyOpt.textContent = "（不映射）";
+      select.appendChild(emptyOpt);
+      headers.forEach(header => {
+        const opt = document.createElement("option");
+        opt.value = header;
+        opt.textContent = header;
+        select.appendChild(opt);
+      });
+      if (mapping[field.key]) select.value = mapping[field.key];
+      item.appendChild(label);
+      item.appendChild(select);
+      grid.appendChild(item);
+    });
+  }
+
+  function setupMappingControls(){
+    document.getElementById("applyMappingBtn").addEventListener("click", ()=>{
+      if (!rawRows.length) return;
+      const mapping = {};
+      document.querySelectorAll("#mappingGrid select").forEach(select => {
+        mapping[select.dataset.fieldKey] = select.value;
+      });
+      const missingRequired = evaluationSchema.systemFields
+        .filter(f => f.required && !mapping[f.key])
+        .map(f => f.label);
+      if (missingRequired.length){
+        alert(`请完成必填字段映射：${missingRequired.join("、")}`);
+        return;
+      }
+      const mappedRows = rawRows
+        .map(row => mapRowByMapping(row, mapping))
+        .filter(row => row.studentName || hasAnyScore(row));
+      if (!mappedRows.length){
+        alert("映射后无有效数据，请检查映射关系。");
+        return;
+      }
+      setWorkingRows(mappedRows, { append:false });
+      document.getElementById("mappingPanel").style.display = "none";
+      document.getElementById("previewPanel").style.display = "block";
+    });
+
+    document.getElementById("clearMappingBtn").addEventListener("click", ()=>{
+      rawRows = [];
+      document.getElementById("mappingPanel").style.display = "none";
+    });
+  }
+
+  function mapRowByMapping(row, mapping){
+    const raw = {};
+    evaluationSchema.systemFields.forEach(field => {
+      const header = mapping[field.key];
+      raw[field.key] = header && Object.prototype.hasOwnProperty.call(row, header) ? row[header] : "";
+    });
+    return buildCanonicalRow(raw);
+  }
+
+  /***********************
+   * 4) 预编辑与校验
+   ***********************/
+  function setupPreviewControls(){
+    const body = document.getElementById("previewBody");
+    body.addEventListener("blur", (event)=>{
+      const cell = event.target;
+      if (!cell || !cell.dataset.field) return;
+      const rowIndex = Number(cell.dataset.row);
+      const fieldKey = cell.dataset.field;
+      if (!Number.isFinite(rowIndex) || !workingRows[rowIndex]) return;
+      const updated = { ...workingRows[rowIndex], [fieldKey]: cell.textContent.trim() };
+      workingRows[rowIndex] = buildCanonicalRow(updated);
+      renderPreviewTable();
+    }, true);
+
+    body.addEventListener("click", (event)=>{
+      const btn = event.target.closest("[data-action='delete']");
+      if (!btn) return;
+      const idx = Number(btn.dataset.row);
+      if (!Number.isFinite(idx)) return;
+      workingRows.splice(idx, 1);
+      renderPreviewTable();
+    });
+
+    document.getElementById("applyPreviewBtn").addEventListener("click", ()=>{
+      if (!workingRows.length) return;
+      setStudents(workingRows);
+    });
+
+    document.getElementById("appendPreviewBtn").addEventListener("click", ()=>{
+      if (!workingRows.length) return;
+      setStudents(students.concat(workingRows));
+    });
+
+    document.getElementById("clearPreviewBtn").addEventListener("click", ()=>{
+      workingRows = [];
+      renderPreviewTable();
+      document.getElementById("previewPanel").style.display = "none";
+    });
+  }
+
+  function setWorkingRows(rows, options){
+    const next = Array.isArray(rows) ? rows : [];
+    if (options?.append) {
+      workingRows = workingRows.concat(next);
+    } else {
+      workingRows = next.slice();
+    }
+    renderPreviewTable();
+  }
+
+  function renderPreviewTable(){
+    const head = document.getElementById("previewHead");
+    const body = document.getElementById("previewBody");
+    const columns = evaluationSchema.systemFields;
+
+    head.innerHTML = "";
+    const headRow = document.createElement("tr");
+    columns.forEach(col => {
+      const th = document.createElement("th");
+      th.textContent = col.label;
+      headRow.appendChild(th);
+    });
+    const actionTh = document.createElement("th");
+    actionTh.textContent = "操作";
+    headRow.appendChild(actionTh);
+    head.appendChild(headRow);
+
+    body.innerHTML = "";
+    if (!workingRows.length){
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = columns.length + 1;
+      td.className = "muted";
+      td.textContent = "暂无预览数据";
+      tr.appendChild(td);
+      body.appendChild(tr);
+      updateValidationErrors([]);
+      updatePreviewButtons(true);
+      return;
+    }
+
+    const errors = validateRows(workingRows);
+    const errorSet = new Set(errors.map(e => e.index));
+    workingRows.forEach((row, idx) => {
+      const tr = document.createElement("tr");
+      if (errorSet.has(idx)) tr.classList.add("rowError");
+      columns.forEach(col => {
+        const td = document.createElement("td");
+        td.contentEditable = "true";
+        td.dataset.row = String(idx);
+        td.dataset.field = col.key;
+        td.textContent = row[col.key] ?? "";
+        tr.appendChild(td);
+      });
+      const actionTd = document.createElement("td");
+      const delBtn = document.createElement("button");
+      delBtn.className = "moduleBtn";
+      delBtn.textContent = "删除";
+      delBtn.dataset.action = "delete";
+      delBtn.dataset.row = String(idx);
+      actionTd.appendChild(delBtn);
+      tr.appendChild(actionTd);
+      body.appendChild(tr);
+    });
+
+    updateValidationErrors(errors);
+    updatePreviewButtons(errors.length > 0);
+  }
+
+  function validateRows(rows){
+    const errors = [];
+    rows.forEach((row, idx) => {
+      const messages = [];
+      if (!String(row.studentName || "").trim()) messages.push("学生姓名不能为空");
+      evaluationSchema.dimensions.forEach(dim => {
+        const score = toNum(row[dim.scoreField]);
+        const max = toNum(row[dim.maxField]);
+        if (score < 0 || max < 0) messages.push(`${dim.name}分数不能为负`);
+        if (score > max) messages.push(`${dim.name}得分不能大于总分`);
+      });
+      if (row.totalScore && row.studentScore && toNum(row.studentScore) > toNum(row.totalScore)) {
+        messages.push("总分小于学生得分");
+      }
+      if (messages.length) errors.push({ index: idx, messages });
+    });
+    return errors;
+  }
+
+  function updateValidationErrors(errors){
+    const box = document.getElementById("validationErrors");
+    if (!workingRows.length){
+      box.textContent = "暂无数据";
+      box.className = "errorBox";
+      return;
+    }
+    if (!errors.length){
+      box.textContent = "校验通过";
+      box.className = "errorBox";
+      return;
+    }
+    box.className = "errorBox bad";
+    box.innerHTML = errors.map(e => `第 ${e.index + 1} 行：${e.messages.join("；")}`).join("<br/>");
+  }
+
+  function updatePreviewButtons(hasErrors){
+    const applyBtn = document.getElementById("applyPreviewBtn");
+    const appendBtn = document.getElementById("appendPreviewBtn");
+    const disabled = hasErrors || !workingRows.length;
+    applyBtn.disabled = disabled;
+    appendBtn.disabled = disabled;
+  }
+
+  /***********************
+   * 5) 数据集管理（本地）
+   ***********************/
+  function setupDatasetControls(){
+    document.getElementById("saveDatasetBtn").addEventListener("click", ()=>{
+      if (!students.length){
+        alert("当前没有数据可保存。");
+        return;
+      }
+      const nameInput = document.getElementById("datasetName");
+      const name = nameInput.value.trim() || `未命名数据集 ${new Date().toLocaleString()}`;
+      const datasets = loadStoredDatasets();
+      const existingIndex = datasets.findIndex(d => d.name === name);
+      const id = existingIndex >= 0 ? datasets[existingIndex].id : `ds_${Date.now()}`;
+      const payload = { id, name, updatedAt: Date.now(), rows: students };
+      if (existingIndex >= 0) datasets.splice(existingIndex, 1, payload);
+      else datasets.push(payload);
+      saveStoredDatasets(datasets);
+      updateDatasetSelect(id);
+      nameInput.value = name;
+      alert("已保存到本地。");
+    });
+
+    document.getElementById("loadDatasetBtn").addEventListener("click", ()=>{
+      const select = document.getElementById("datasetSelect");
+      const id = select.value;
+      if (!id) return;
+      const datasets = loadStoredDatasets();
+      const ds = datasets.find(d => d.id === id);
+      if (!ds) return;
+      document.getElementById("datasetName").value = ds.name || "";
+      setStudents(ds.rows.map(buildCanonicalRow));
+    });
+
+    document.getElementById("deleteDatasetBtn").addEventListener("click", ()=>{
+      const select = document.getElementById("datasetSelect");
+      const id = select.value;
+      if (!id) return;
+      if (!confirm("确定删除该数据集吗？")) return;
+      const datasets = loadStoredDatasets().filter(d => d.id !== id);
+      saveStoredDatasets(datasets);
+      updateDatasetSelect();
+    });
+
+    document.getElementById("exportDatasetBtn").addEventListener("click", ()=>{
+      if (!students.length){
+        alert("当前没有数据可导出。");
+        return;
+      }
+      const name = document.getElementById("datasetName").value.trim() || "未命名数据集";
+      const payload = { name, rows: students, exportedAt: new Date().toISOString() };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type:"application/json" });
+      const filename = `${name}_数据集.json`.replace(/\s+/g,"");
+      downloadBlob(blob, filename);
+    });
+
+    document.getElementById("importDatasetBtn").addEventListener("click", ()=>{
+      document.getElementById("importDatasetInput").click();
+    });
+
+    document.getElementById("importDatasetInput").addEventListener("change", async (e)=>{
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try{
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const rows = Array.isArray(parsed) ? parsed : parsed?.rows;
+        if (!Array.isArray(rows)){
+          alert("JSON 格式不正确，未找到 rows。");
+          return;
+        }
+        const normalized = rows.map(buildCanonicalRow).filter(r => r.studentName || hasAnyScore(r));
+        if (!normalized.length){
+          alert("导入数据为空。");
+          return;
+        }
+        const name = parsed?.name || file.name.replace(/\.json$/i, "");
+        const datasets = loadStoredDatasets();
+        const id = `ds_${Date.now()}`;
+        datasets.push({ id, name, updatedAt: Date.now(), rows: normalized });
+        saveStoredDatasets(datasets);
+        updateDatasetSelect(id);
+        document.getElementById("datasetName").value = name;
+        setStudents(normalized);
+      } catch (err){
+        console.error(err);
+        alert("导入失败，请检查 JSON 内容。");
+      } finally {
+        e.target.value = "";
+      }
+    });
+  }
+
+  function loadStoredDatasets(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveStoredDatasets(list){
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  }
+
+  function updateDatasetSelect(selectedId){
+    const select = document.getElementById("datasetSelect");
+    const datasets = loadStoredDatasets();
+    select.innerHTML = '<option value="">请选择</option>';
+    datasets.forEach(ds => {
+      const opt = document.createElement("option");
+      opt.value = ds.id;
+      opt.textContent = ds.name || "未命名数据集";
+      select.appendChild(opt);
+    });
+    if (selectedId) select.value = selectedId;
+  }
+
+  /***********************
+   * 6) 报表模板与模块控制
+   ***********************/
+  function setupTemplateControls(){
+    renderModuleList();
+    document.getElementById("layoutSelect").addEventListener("change", ()=>{
+      applyLayout();
+    });
+    document.getElementById("toggleDonut").addEventListener("change", (e)=>{
+      chartVisibility.donut = e.target.checked;
+      applyModuleSettings();
+      if (students.length) renderForStudent(students[currentIndex]);
+    });
+    document.getElementById("toggleBar").addEventListener("change", (e)=>{
+      chartVisibility.bar = e.target.checked;
+      applyModuleSettings();
+      if (students.length) renderForStudent(students[currentIndex]);
+    });
+    applyLayout();
+    applyModuleSettings();
+  }
+
+  function renderModuleList(){
+    const list = document.getElementById("moduleList");
+    list.innerHTML = "";
+    moduleOrder.forEach((id, idx) => {
+      const def = moduleMap[id];
+      if (!def) return;
+      const item = document.createElement("div");
+      item.className = "moduleItem";
+      const label = document.createElement("label");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = moduleEnabled[id];
+      checkbox.dataset.moduleId = id;
+      checkbox.addEventListener("change", ()=>{
+        moduleEnabled[id] = checkbox.checked;
+        applyModuleSettings();
+      });
+      label.appendChild(checkbox);
+      label.appendChild(document.createTextNode(` ${def.label}`));
+      const actions = document.createElement("div");
+      actions.className = "moduleActions";
+      const upBtn = document.createElement("button");
+      upBtn.className = "moduleBtn";
+      upBtn.textContent = "上移";
+      upBtn.disabled = idx === 0;
+      upBtn.addEventListener("click", ()=>moveModule(id, -1));
+      const downBtn = document.createElement("button");
+      downBtn.className = "moduleBtn";
+      downBtn.textContent = "下移";
+      downBtn.disabled = idx === moduleOrder.length - 1;
+      downBtn.addEventListener("click", ()=>moveModule(id, 1));
+      actions.appendChild(upBtn);
+      actions.appendChild(downBtn);
+      item.appendChild(label);
+      item.appendChild(actions);
+      list.appendChild(item);
+    });
+  }
+
+  function moveModule(id, delta){
+    const idx = moduleOrder.indexOf(id);
+    const next = idx + delta;
+    if (idx === -1 || next < 0 || next >= moduleOrder.length) return;
+    moduleOrder.splice(idx, 1);
+    moduleOrder.splice(next, 0, id);
+    renderModuleList();
+    applyModuleSettings();
+  }
+
+  function applyLayout(){
+    const container = document.getElementById("modulesContainer");
+    const layout = document.getElementById("layoutSelect").value;
+    container.classList.toggle("layout-grid", layout === "grid");
+  }
+
+  function applyModuleSettings(){
+    const container = document.getElementById("modulesContainer");
+    moduleOrder.forEach(id => {
+      const def = moduleMap[id];
+      if (def?.el) container.appendChild(def.el);
+    });
+    const showCharts = chartVisibility.donut || chartVisibility.bar;
+    moduleDefs.forEach(def => {
+      let visible = moduleEnabled[def.id];
+      if (def.id === "charts") visible = visible && showCharts;
+      def.el.style.display = visible ? "" : "none";
+    });
+    document.getElementById("donutCard").style.display = chartVisibility.donut ? "" : "none";
+    document.getElementById("barCard").style.display = chartVisibility.bar ? "" : "none";
+  }
+
+  /***********************
+   * 7) 报表数据与渲染
+   ***********************/
+  function setStudents(list){
+    students = list.map(buildCanonicalRow);
+    currentIndex = 0;
+    hydrateStudentSelect(students);
+    updateReportVisibility();
+    if (students.length) renderForStudent(students[0]);
+  }
+
+  function hydrateStudentSelect(list){
+    const sel = document.getElementById("studentSelect");
+    sel.innerHTML = "";
+    if (!list.length){
+      sel.disabled = true;
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "请选择学生";
+      sel.appendChild(opt);
+      return;
+    }
+    list.forEach((s,i)=>{
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = `${s.className ? s.className + " " : ""}${s.studentName}`;
+      sel.appendChild(opt);
+    });
+    sel.disabled = false;
+    sel.value = "0";
+    sel.onchange = () => {
+      currentIndex = Number(sel.value);
+      renderForStudent(students[currentIndex]);
+    };
+  }
+
+  function updateReportVisibility(){
+    const hasData = students.length > 0;
+    document.getElementById("emptyTip").style.display = hasData ? "none" : "block";
+    document.getElementById("reportRoot").style.display = hasData ? "block" : "none";
+    document.getElementById("exportPngBtn").disabled = !hasData;
+    document.getElementById("batchExportZipBtn").disabled = !hasData;
+    if (!hasData){
+      const sel = document.getElementById("studentSelect");
+      sel.disabled = true;
+      sel.innerHTML = '<option value="">请选择学生</option>';
+    }
+  }
+
+  function buildReportFromStudent(s){
+    const scoreRate = s.totalScore ? (s.studentScore / s.totalScore) : 0;
+    const dims = evaluationSchema.dimensions.map(d => ({
+      key: d.key,
+      name: d.name,
+      score: toNum(s[d.scoreField]),
+      max: toNum(s[d.maxField])
+    })).map(d => ({ ...d, rate: d.max ? d.score / d.max : 0 }));
+
+    dims.forEach(d => d.status = statusByRate(d.rate));
+
+    const diagnosisCards = dims.map(d => ({
+      title: `${d.name}能力`,
+      rate: d.rate,
+      comment: evaluationSchema.commentDict[d.key][d.status]
+    }));
+
+    const sorted = [...dims].sort((a,b)=>b.rate-a.rate);
+    const best = sorted[0] || dims[0];
+    const worst = sorted[sorted.length - 1] || dims[0];
+
+    const overallComment =
+      `本次数学评价得分 ${s.studentScore}/${s.totalScore}，得分率 ${(scoreRate*100).toFixed(2)}%。` +
+      `优势主要体现在“${best.name}”（${(best.rate*100).toFixed(0)}%），` +
+      `短板集中在“${worst.name}”（${(worst.rate*100).toFixed(0)}%）。` +
+      `建议优先围绕短板板块进行分层专项训练，并通过错题归因与规范表达降低非智力性失分。`;
+
+    const bar = dims.map(d => ({ name:d.name, rate: Math.round(d.rate*100) }));
+    const detailRows = dims.map(d => ({
+      name: d.name,
+      total: d.max,
+      score: d.score,
+      rate: d.rate,
+      req: evaluationSchema.reqMap[d.key],
+      status: d.status
+    }));
+
+    return {
+      meta:{
+        studentName: s.studentName,
+        className: s.className || "-",
+        examName: s.examName || "月考",
+        scope: s.scope || "高中数学"
+      },
+      scoreSummary:{
+        totalScore: s.totalScore,
+        studentScore: s.studentScore,
+        scoreRate
+      },
+      standards: evaluationSchema.standards,
+      overallComment,
+      dimensions: dims,
+      diagnosisCards,
+      bar,
+      detailRows
+    };
+  }
+
+  function renderForStudent(studentRow){
+    const report = buildReportFromStudent(studentRow);
+    renderReport(report);
+  }
+
+  function renderReport(report){
+    document.getElementById("studentName").innerText = report.meta.studentName;
+    document.getElementById("className").innerText = report.meta.className;
+    document.getElementById("examName").innerText = report.meta.examName;
+    document.getElementById("scope").innerText = report.meta.scope;
+
+    document.getElementById("studentScore").innerText = `${report.scoreSummary.studentScore}分 / ${report.scoreSummary.totalScore}分`;
+    document.getElementById("scoreRate").innerText = `${(report.scoreSummary.scoreRate*100).toFixed(2)}%`;
+
+    document.getElementById("overallComment").innerText = report.overallComment;
+
+    const stdList = document.getElementById("stdList");
+    stdList.innerHTML = "";
+    report.standards.forEach(x=>{
+      const li = document.createElement("li");
+      li.innerText = `${x.name}：${x.desc}`;
+      stdList.appendChild(li);
+    });
+
+    const cards = document.getElementById("cards");
+    cards.innerHTML = "";
+    report.diagnosisCards.forEach(c=>{
+      const div = document.createElement("div");
+      div.className = "card";
+      div.innerHTML = `
+        <div class="t">${c.title}</div>
+        <div class="r">得分率：<b>${(c.rate*100).toFixed(2)}%</b></div>
+        <div class="c">${c.comment}</div>
+      `;
+      cards.appendChild(div);
+    });
+
+    const tbody = document.getElementById("detailTable");
+    tbody.innerHTML = "";
+    report.detailRows.forEach(r=>{
+      const tag = r.status === "达标"
+        ? `<span class="tag ok">达标</span>`
+        : (r.status === "部分达标" ? `<span class="tag mid">部分达标</span>` : `<span class="tag bad">未达标</span>`);
+
+      const rateClass = r.rate >= evaluationSchema.thresholds.ok
+        ? "ok"
+        : (r.rate >= evaluationSchema.thresholds.mid ? "mid" : "bad");
+
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${r.name}</td>
+        <td>${r.total}</td>
+        <td>${r.score}</td>
+        <td><b class="${rateClass}">${(r.rate*100).toFixed(2)}%</b></td>
+        <td>${r.req}</td>
+        <td>${tag}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    updateDonut(report);
+    updateBar(report);
+  }
+
+  function updateDonut(report){
+    const labels = report.dimensions.map(d => `${d.name}（${d.max}）`);
+    const values = report.dimensions.map(d => d.score);
+    if (!donutChart){
+      donutChart = new Chart(document.getElementById("donut"), {
+        type:"doughnut",
+        data:{ labels, datasets:[{ data: values, borderWidth: 1 }] },
+        options:{
+          responsive:true,
+          maintainAspectRatio:false,
+          cutout:"62%",
+          plugins:{
+            legend:{ position:"bottom", labels:{ boxWidth:10, boxHeight:10, padding:10, font:{ size:11 } } },
+            tooltip:{ enabled:true }
+          },
+          animation:false
+        }
+      });
+      return;
+    }
+    donutChart.data.labels = labels;
+    donutChart.data.datasets[0].data = values;
+    donutChart.update("none");
+  }
+
+  function updateBar(report){
+    const labels = report.bar.map(x => x.name);
+    const values = report.bar.map(x => x.rate);
+    if (!barChart){
+      barChart = new Chart(document.getElementById("bar"), {
+        type:"bar",
+        data:{ labels, datasets:[{ label:"得分率(%)", data: values }] },
+        options:{
+          responsive:true,
+          maintainAspectRatio:false,
+          plugins:{ legend:{ display:false }, tooltip:{ enabled:true } },
+          scales:{
+            y:{ beginAtZero:true, max:100, ticks:{ font:{ size:11 } } },
+            x:{ ticks:{ font:{ size:10 } } }
+          },
+          animation:false
+        }
+      });
+      return;
+    }
+    barChart.data.labels = labels;
+    barChart.data.datasets[0].data = values;
+    barChart.update("none");
+  }
+
+  /***********************
+   * 8) 导出 PNG（当前） & 批量导出 ZIP
+   ***********************/
+  document.getElementById("exportPngBtn").addEventListener("click", async ()=>{
+    if (!students.length) return;
+    const s = students[currentIndex];
+    await exportCurrentAsPng(s);
+  });
+
+  async function exportCurrentAsPng(s){
+    const btn = document.getElementById("exportPngBtn");
+    btn.disabled = true;
+    btn.textContent = "导出中...";
+    try{
+      const reportEl = document.getElementById("reportRoot");
+      await nextFrame(); await nextFrame();
+      const canvas = await html2canvas(reportEl, { backgroundColor:"#fff", scale:2, useCORS:true });
+      const url = canvas.toDataURL("image/png");
+      const filename = `${(s.className||"")}_${s.studentName}_数学评价报告.png`.replace(/\s+/g,"");
+      downloadDataUrl(url, filename);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "导出当前为 PNG";
+    }
+  }
+
+  document.getElementById("batchExportZipBtn").addEventListener("click", async ()=>{
+    if (!students.length) return;
+    const btn = document.getElementById("batchExportZipBtn");
+    btn.disabled = true;
+    btn.textContent = "批量导出中...";
+
+    try{
+      const zip = new JSZip();
+      const reportEl = document.getElementById("reportRoot");
+      for (let i=0; i<students.length; i++){
+        currentIndex = i;
+        document.getElementById("studentSelect").value = String(i);
+        renderForStudent(students[i]);
+        await nextFrame(); await nextFrame();
+        const canvas = await html2canvas(reportEl, { backgroundColor:"#fff", scale:2, useCORS:true });
+        const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
+        const s = students[i];
+        const filename = `${(s.className||"")}_${s.studentName}_数学评价报告.png`.replace(/\s+/g,"");
+        zip.file(filename || `学生${i+1}.png`, blob);
+      }
+      const zipBlob = await zip.generateAsync({ type:"blob" });
+      downloadBlob(zipBlob, "数学评价报告_批量导出.zip");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "批量导出 PNG（ZIP）";
+    }
+  });
+
+  function nextFrame(){ return new Promise(r => requestAnimationFrame(r)); }
+
+  function downloadDataUrl(url, filename){
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function downloadBlob(blob, filename){
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  /***********************
+   * 9) 下载 Excel 模板（浏览器生成 xlsx）
+   ***********************/
+  document.getElementById("downloadTemplateBtn").addEventListener("click", ()=>{
+    const headers = evaluationSchema.systemFields.map(f => f.key);
+    const demo = [
+      {
+        studentName:"张三", className:"高一(1)班", examName:"月考", scope:"高一数学（函数与几何基础）",
+        calc_score:12, calc_max:30, func_score:26, func_max:40, geo_score:32, geo_max:55, app_score:16, app_max:25,
+        totalScore:"", studentScore:""
+      },
+      {
+        studentName:"李四", className:"高一(1)班", examName:"月考", scope:"高一数学（函数与几何基础）",
+        calc_score:18, calc_max:30, func_score:30, func_max:40, geo_score:40, geo_max:55, app_score:20, app_max:25,
+        totalScore:"", studentScore:""
+      }
+    ];
+    const ws = XLSX.utils.json_to_sheet(demo, { header: headers });
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "students");
+    XLSX.writeFile(wb, "数学评价_Excel模板.xlsx");
+  });
+</script>
+</body>
+</html>
